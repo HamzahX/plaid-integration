@@ -723,7 +723,8 @@ export const transformInvestmentTransactionsData = (
     )[0];
 
     const obj: DataItem = {
-      name: security.name!,
+      // Cash activity (deposits, fees) has no security
+      name: security?.name ?? investmentTransaction.name,
       amount: investmentTransaction.amount,
       date: investmentTransaction.date,
     };

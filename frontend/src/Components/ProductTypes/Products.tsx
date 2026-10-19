@@ -40,12 +40,20 @@ import {
   checkReportPartnerInsightsCategories
 } from "../../dataUtilities";
 
-const Products = () => {
-  const { products, isCraProductsExclusively } = useContext(Context);
+interface Props {
+  // When set, data calls target this saved item instead of the last-linked one
+  itemId?: string;
+  products?: string[];
+}
+
+const Products = ({ itemId, products: itemProducts }: Props) => {
+  const context = useContext(Context);
+  const products = itemProducts ?? context.products;
+  const { isCraProductsExclusively } = context;
   return (
     <ProductTypesContainer productType="Products">
       {products.includes("payment_initiation") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="payment"
           name="Payment"
           categories={paymentCategories}
@@ -55,7 +63,7 @@ const Products = () => {
         />
       )}
       {products.includes("auth") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
             endpoint="auth"
             name="Auth"
             categories={authCategories}
@@ -65,7 +73,7 @@ const Products = () => {
         />
       )}
       {products.includes("transactions") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="transactions"
           name="Transactions"
           categories={transactionsCategories}
@@ -75,7 +83,7 @@ const Products = () => {
         />
       )}
       {products.includes("identity") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
               endpoint="identity"
               name="Identity"
               categories={identityCategories}
@@ -86,7 +94,7 @@ const Products = () => {
         />
       )}
       {products.includes("assets") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="assets"
           name="Assets"
           categories={assetsCategories}
@@ -96,7 +104,7 @@ const Products = () => {
         />
       )}
       {!products.includes("payment_initiation") && !isCraProductsExclusively && (
-          <Endpoint
+          <Endpoint itemId={itemId}
               endpoint="balance"
               name="Balance"
               categories={balanceCategories}
@@ -107,7 +115,7 @@ const Products = () => {
       )}
       {products.includes("investments") && (
         <>
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="holdings"
           name="Investments"
           categories={investmentsCategories}
@@ -117,7 +125,7 @@ const Products = () => {
         to market segments."
         transformData={transformInvestmentsData}
       />
-      <Endpoint
+      <Endpoint itemId={itemId}
         endpoint="investments_transactions"
         name="Investments Transactions"
         categories={investmentsTransactionsCategories}
@@ -126,7 +134,7 @@ const Products = () => {
         brokerage, or investments institution."
         transformData={transformInvestmentTransactionsData}
       />
-      <Endpoint
+      <Endpoint itemId={itemId}
         endpoint="liabilities"
         name="Liabilities"
         categories={liabilitiesCategories}
@@ -138,7 +146,7 @@ const Products = () => {
       )}
       {products.includes("transfer") && (
         <>
-        <Endpoint
+        <Endpoint itemId={itemId}
             endpoint="transfer_authorize"
             name="Transfer"
             categories={transferAuthorizationCategories}
@@ -146,7 +154,7 @@ const Products = () => {
             description="Authorize a new 1-dollar ACH transfer payment from the linked account"
             transformData={transformTransferAuthorizationData}
           />
-          <Endpoint
+          <Endpoint itemId={itemId}
             endpoint="transfer_create"
             name="Transfer"
             categories={transferCategories}
@@ -158,7 +166,7 @@ const Products = () => {
       )}
       {products.includes("signal") && (
         <>
-        <Endpoint
+        <Endpoint itemId={itemId}
             endpoint="signal_evaluate"
             name="Signal Transaction Scores and Balance"
             categories={signalCategories}
@@ -170,7 +178,7 @@ const Products = () => {
       )}
       {products.includes("statements") && (
         <>
-        <Endpoint
+        <Endpoint itemId={itemId}
             endpoint="statements"
             name="Statements"
             categories={statementsCategories}
@@ -182,7 +190,7 @@ const Products = () => {
       )}
 
       {products.includes("income_verification") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="/income/verification/paystubs"
           name="Income Paystubs"
           categories={incomePaystubsCategories}
@@ -193,7 +201,7 @@ const Products = () => {
       )}
 
       {(products.includes("cra_base_report") || products.includes("cra_income_insights")) && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="/cra/get_base_report"
           name="CRA Base Report"
           categories={checkReportBaseReportCategories}
@@ -204,7 +212,7 @@ const Products = () => {
       )}
 
       {(products.includes("cra_base_report") || products.includes("cra_income_insights")) && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="/cra/get_income_insights"
           name="CRA Income Insights"
           categories={checkReportInsightsCategories}
@@ -215,7 +223,7 @@ const Products = () => {
       )}
 
       {products.includes("cra_partner_insights") && (
-        <Endpoint
+        <Endpoint itemId={itemId}
           endpoint="/cra/get_partner_insights"
           name="CRA Partner Insights"
           categories={checkReportPartnerInsightsCategories}

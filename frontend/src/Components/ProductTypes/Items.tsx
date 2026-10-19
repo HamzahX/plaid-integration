@@ -9,10 +9,14 @@ import {
   accountsCategories,
 } from "../../dataUtilities";
 
-const Items = () => (
+interface Props {
+  itemId?: string;
+}
+
+const Items = ({ itemId }: Props) => (
   <>
     <ProductTypesContainer productType="Item Management">
-      <Endpoint
+      <Endpoint itemId={itemId}
         endpoint="item"
         categories={itemCategories}
         schema="/item/get/"
@@ -21,7 +25,7 @@ const Items = () => (
         information."
         transformData={transformItemData}
       />
-      <Endpoint
+      <Endpoint itemId={itemId}
         endpoint="accounts"
         schema="/accounts/get"
         categories={accountsCategories}

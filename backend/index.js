@@ -89,6 +89,30 @@ app.use(
 app.use(bodyParser.json());
 app.use(cors());
 
+// Resolve the access token for a data request. With ?item_id=, load the
+// item's token from Postgres; otherwise fall back to the most recently linked
+// item held in memory (lost on restart).
+async function getAccessToken(request) {
+  const itemId = request.query.item_id;
+  if (!itemId) {
+    return ACCESS_TOKEN;
+  }
+  const item = await Item.findByItemId(itemId, PLAID_ENV);
+  if (!item) {
+    // Shaped like a Plaid error so the /api error handler formats it
+    const error = new Error(`Item ${itemId} not found`);
+    error.response = {
+      status: 404,
+      data: {
+        error_code: 'ITEM_NOT_FOUND',
+        error_message: `No active ${PLAID_ENV} item with id ${itemId}`,
+      },
+    };
+    throw error;
+  }
+  return item.access_token;
+}
+
 app.post('/api/info', function (request, response, next) {
   response.json({
     item_id: ITEM_ID,
@@ -338,8 +362,9 @@ app.post('/api/set_access_token', function (request, response, next) {
 app.get('/api/auth', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const authResponse = await client.authGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       prettyPrintResponse(authResponse);
       response.json(authResponse.data);
@@ -352,6 +377,7 @@ app.get('/api/auth', function (request, response, next) {
 app.get('/api/transactions', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       // Set cursor to empty to receive all historical updates
       let cursor = null;
 
@@ -364,7 +390,7 @@ app.get('/api/transactions', function (request, response, next) {
       // Iterate through each page of new transaction updates for item
       while (hasMore) {
         const request = {
-          access_token: ACCESS_TOKEN,
+          access_token: accessToken,
           cursor: cursor,
         };
         const response = await client.transactionsSync(request)
@@ -403,19 +429,47 @@ app.get('/api/transactions', function (request, response, next) {
 app.get('/api/investments_transactions', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
-      const startDate = moment().subtract(30, 'days').format('YYYY-MM-DD');
+      const accessToken = await getAccessToken(request);
+      // 24 months is the maximum history Plaid returns
+      const startDate = moment().subtract(24, 'months').format('YYYY-MM-DD');
       const endDate = moment().format('YYYY-MM-DD');
-      const configs = {
-        access_token: ACCESS_TOKEN,
-        start_date: startDate,
-        end_date: endDate,
-      };
-      const investmentTransactionsResponse =
-        await client.investmentsTransactionsGet(configs);
-      prettyPrintResponse(investmentTransactionsResponse);
+      const pageSize = 500;
+      let data = null;
+      // Page through with offset until every transaction is collected
+      while (
+        data === null ||
+        data.investment_transactions.length < data.total_investment_transactions
+      ) {
+        const investmentTransactionsResponse =
+          await client.investmentsTransactionsGet({
+            access_token: accessToken,
+            start_date: startDate,
+            end_date: endDate,
+            options: {
+              count: pageSize,
+              offset: data ? data.investment_transactions.length : 0,
+            },
+          });
+        const page = investmentTransactionsResponse.data;
+        if (data === null) {
+          data = page;
+        } else {
+          data.investment_transactions.push(...page.investment_transactions);
+          const known = new Set(data.securities.map((s) => s.security_id));
+          data.securities.push(
+            ...page.securities.filter((s) => !known.has(s.security_id)),
+          );
+        }
+        if (page.investment_transactions.length === 0) {
+          break;
+        }
+      }
+      console.log(
+        `Fetched ${data.investment_transactions.length} investment transactions (${startDate} to ${endDate})`,
+      );
       response.json({
         error: null,
-        investments_transactions: investmentTransactionsResponse.data,
+        investments_transactions: data,
       });
     })
     .catch(next);
@@ -426,8 +480,9 @@ app.get('/api/investments_transactions', function (request, response, next) {
 app.get('/api/identity', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const identityResponse = await client.identityGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       prettyPrintResponse(identityResponse);
       response.json({ identity: identityResponse.data.accounts });
@@ -440,8 +495,9 @@ app.get('/api/identity', function (request, response, next) {
 app.get('/api/balance', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const balanceResponse = await client.accountsBalanceGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       prettyPrintResponse(balanceResponse);
       response.json({ accounts: balanceResponse.data.accounts });
@@ -454,8 +510,9 @@ app.get('/api/balance', function (request, response, next) {
 app.get('/api/holdings', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const holdingsResponse = await client.investmentsHoldingsGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       prettyPrintResponse(holdingsResponse);
       response.json({ error: null, holdings: holdingsResponse.data });
@@ -468,8 +525,9 @@ app.get('/api/holdings', function (request, response, next) {
 app.get('/api/liabilities', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const liabilitiesResponse = await client.liabilitiesGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       prettyPrintResponse(liabilitiesResponse);
       response.json({ error: null, liabilities: liabilitiesResponse.data });
@@ -482,10 +540,11 @@ app.get('/api/liabilities', function (request, response, next) {
 app.get('/api/item', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       // Pull the Item - this includes information about available products,
       // billed products, webhook information, and more.
       const itemResponse = await client.itemGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       // Also pull information about the institution
       const configs = {
@@ -532,6 +591,37 @@ app.get('/api/items', function (request, response, next) {
     .catch(next);
 });
 
+// Create a link token in update mode for a saved item, so the user can
+// re-authenticate (e.g. after ITEM_LOGIN_REQUIRED). No public_token exchange
+// is needed afterwards: the existing access_token keeps working.
+// https://plaid.com/docs/link/update-mode/
+app.post('/api/items/:item_id/update_link_token', function (request, response, next) {
+  Promise.resolve()
+    .then(async function () {
+      const item = await Item.findByItemId(request.params.item_id, PLAID_ENV);
+      if (!item) {
+        response.status(404).json({ error: 'Item not found' });
+        return;
+      }
+      const configs = {
+        user: {
+          client_user_id: item.user_id,
+        },
+        client_name: 'Plaid Quickstart',
+        access_token: item.access_token,
+        country_codes: item.country_codes,
+        language: 'en',
+      };
+      if (PLAID_REDIRECT_URI !== '') {
+        configs.redirect_uri = PLAID_REDIRECT_URI;
+      }
+      const createTokenResponse = await client.linkTokenCreate(configs);
+      prettyPrintResponse(createTokenResponse);
+      response.json(createTokenResponse.data);
+    })
+    .catch(next);
+});
+
 // Get specific item details by item_id
 app.get('/api/items/:item_id', function (request, response, next) {
   Promise.resolve()
@@ -570,12 +660,20 @@ app.get('/api/items/:item_id', function (request, response, next) {
         // Note: We're not fetching balances to avoid showing money amounts
         // If you need accounts, you can get them from other endpoints that don't include balances
         
-        // Update last_successful_update
-        await Item.update(item_id, {
-          last_successful_update: new Date(),
-          error_code: null,
-          error_message: null,
-        });
+        // itemGet succeeds even when the Item is broken; the Item's own error
+        // field (e.g. ITEM_LOGIN_REQUIRED) says whether data calls will work
+        if (itemDetails.error) {
+          Object.assign(item, await Item.update(item_id, {
+            error_code: itemDetails.error.error_code,
+            error_message: itemDetails.error.error_message,
+          }));
+        } else {
+          Object.assign(item, await Item.update(item_id, {
+            last_successful_update: new Date(),
+            error_code: null,
+            error_message: null,
+          }));
+        }
       } catch (error) {
         console.error('Error fetching Plaid data:', error.message);
         // Update error status
@@ -587,10 +685,10 @@ app.get('/api/items/:item_id', function (request, response, next) {
           errorMessage = error.response.data.error_message || errorMessage;
         }
         
-        await Item.update(item_id, {
+        Object.assign(item, await Item.update(item_id, {
           error_code: errorCode,
           error_message: errorMessage,
-        });
+        }));
       }
       
       // Return item data including access_token (for display purposes)
@@ -664,8 +762,9 @@ app.delete('/api/items/:item_id', function (request, response, next) {
 app.get('/api/accounts', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const accountsResponse = await client.accountsGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       prettyPrintResponse(accountsResponse);
       response.json(accountsResponse.data);
@@ -680,6 +779,7 @@ app.get('/api/accounts', function (request, response, next) {
 app.get('/api/assets', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       // You can specify up to two years of transaction history for an Asset
       // Report.
       const daysRequested = 10;
@@ -701,7 +801,7 @@ app.get('/api/assets', function (request, response, next) {
         },
       };
       const configs = {
-        access_tokens: [ACCESS_TOKEN],
+        access_tokens: [accessToken],
         days_requested: daysRequested,
         options,
       };
@@ -733,10 +833,11 @@ app.get('/api/assets', function (request, response, next) {
 app.get('/api/statements', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
-      const statementsListResponse = await client.statementsList({ access_token: ACCESS_TOKEN });
+      const accessToken = await getAccessToken(request);
+      const statementsListResponse = await client.statementsList({ access_token: accessToken });
       prettyPrintResponse(statementsListResponse);
       const pdfRequest = {
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
         statement_id: statementsListResponse.data.accounts[0].statements[0].statement_id
       };
 
@@ -771,8 +872,9 @@ app.get('/api/payment', function (request, response, next) {
 app.get('/api/income/verification/paystubs', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const paystubsGetResponse = await client.incomeVerificationPaystubsGet({
-        access_token: ACCESS_TOKEN
+        access_token: accessToken
       });
       prettyPrintResponse(paystubsGetResponse);
       response.json({ error: null, paystubs: paystubsGetResponse.data })
@@ -842,13 +944,14 @@ const formatError = (error) => {
 app.get('/api/transfer_authorize', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const accountsResponse = await client.accountsGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       ACCOUNT_ID = accountsResponse.data.accounts[0].account_id;
 
       const transferAuthorizationCreateResponse = await client.transferAuthorizationCreate({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
         account_id: ACCOUNT_ID,
         type: 'debit',
         network: 'ach',
@@ -877,8 +980,9 @@ app.get('/api/transfer_authorize', function (request, response, next) {
 app.get('/api/transfer_create', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const transferCreateResponse = await client.transferCreate({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
         account_id: ACCOUNT_ID,
         authorization_id: AUTHORIZATION_ID,
         description: 'Debit',
@@ -896,8 +1000,9 @@ app.get('/api/transfer_create', function (request, response, next) {
 app.get('/api/signal_evaluate', function (request, response, next) {
   Promise.resolve()
     .then(async function () {
+      const accessToken = await getAccessToken(request);
       const accountsResponse = await client.accountsGet({
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
       });
       ACCOUNT_ID = accountsResponse.data.accounts[0].account_id;
 
@@ -905,7 +1010,7 @@ app.get('/api/signal_evaluate', function (request, response, next) {
       const clientTransactionId = `txn-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
 
       const signalEvaluateRequest = {
-        access_token: ACCESS_TOKEN,
+        access_token: accessToken,
         account_id: ACCOUNT_ID,
         client_transaction_id: clientTransactionId,
         amount: 100.00,

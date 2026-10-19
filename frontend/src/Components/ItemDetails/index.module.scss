@@ -12,6 +12,11 @@
   margin-bottom: 2 * $unit;
 }
 
+.headerActions {
+  display: flex;
+  gap: $unit;
+}
+
 .content {
   display: flex;
   flex-direction: column;

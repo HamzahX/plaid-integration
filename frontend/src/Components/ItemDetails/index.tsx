@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Button from "plaid-threads/Button";
 import Callout from "plaid-threads/Callout";
 
 import styles from "./index.module.scss";
 import DeleteItemModal from "../DeleteItemModal";
+import ReconnectButton from "../ReconnectButton";
+import Items from "../ProductTypes/Items";
+import Products from "../ProductTypes/Products";
 
 interface Account {
   account_id: string;
@@ -55,8 +58,7 @@ const ItemDetails = ({ itemId, onBack, onDelete }: Props) => {
   };
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
-  useEffect(() => {
-    const fetchItemDetails = async () => {
+  const fetchItemDetails = useCallback(async () => {
       try {
         setLoading(true);
         const response = await fetch(`/api/items/${itemId}`);
@@ -72,10 +74,11 @@ const ItemDetails = ({ itemId, onBack, onDelete }: Props) => {
       } finally {
         setLoading(false);
       }
-    };
-
-    fetchItemDetails();
   }, [itemId]);
+
+  useEffect(() => {
+    fetchItemDetails();
+  }, [fetchItemDetails]);
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -115,13 +118,20 @@ const ItemDetails = ({ itemId, onBack, onDelete }: Props) => {
         <Button onClick={onBack} small secondary>
           ← Back to List
         </Button>
-        <Button 
-          onClick={() => setShowDeleteModal(true)} 
-          small
-          className={styles.deleteButton}
-        >
-          Delete Item
-        </Button>
+        <div className={styles.headerActions}>
+          <ReconnectButton
+            itemId={item.item_id}
+            needsReconnect={item.error_code === "ITEM_LOGIN_REQUIRED"}
+            onReconnected={fetchItemDetails}
+          />
+          <Button
+            onClick={() => setShowDeleteModal(true)}
+            small
+            className={styles.deleteButton}
+          >
+            Delete Item
+          </Button>
+        </div>
       </div>
 
       <div className={styles.content}>
@@ -234,6 +244,9 @@ const ItemDetails = ({ itemId, onBack, onDelete }: Props) => {
             </div>
           </div>
         )}
+
+        <Items itemId={item.item_id} />
+        <Products itemId={item.item_id} products={item.products} />
       </div>
 
       {showDeleteModal && item && (
