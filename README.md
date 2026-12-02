@@ -1,5 +1,8 @@
 # Plaid Integration
 
+> **Deprecated (December 2026).** This repo is archived and no longer maintained. It has been replaced by Ledgerline,
+> a separate self-hosted app that syncs brokerage holdings and trades to portfolio trackers.
+
 This repository is a **fork** of the [Plaid Quickstart](https://github.com/plaid/quickstart) with enhanced features for managing Plaid items, persistent storage, and dynamic product selection.
 
 ## What's Different
